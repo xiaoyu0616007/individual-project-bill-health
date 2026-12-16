@@ -57,11 +57,9 @@ def parse_bill_text(text: str) -> pd.DataFrame:
 
     out = pd.DataFrame()
     out["交易时间"] = pd.to_datetime(df[colmap["交易时间"]], errors="coerce")
-    out["金额"] = (
-        df[colmap["金额"]]
-        .astype(str)
-        .str.replace(r"[¥,\s]", "", regex=True)
-        .astype(float)
+    out["金额"] = pd.to_numeric(
+        df[colmap["金额"]].astype(str).str.replace(r"[¥,\s]", "", regex=True),
+        errors="coerce",
     )
     out["交易分类"] = ""
     out["商品"] = df[colmap["商品"]].astype(str) if "商品" in colmap else ""
@@ -70,7 +68,7 @@ def parse_bill_text(text: str) -> pd.DataFrame:
     if "收/支" in colmap:
         direction = df[colmap["收/支"]].astype(str)
         out = out[direction.str.contains("支", na=False) & ~direction.str.contains("不计", na=False)]
-    out = out.dropna(subset=["交易时间"])
+    out = out.dropna(subset=["交易时间", "金额"])
     out["金额"] = out["金额"].abs()
 
     # 消费分类：平台已有分类则沿用，否则按商户名关键词归类（微信账单属于后者）

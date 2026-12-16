@@ -14,7 +14,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import cross_val_score
+from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -161,7 +161,10 @@ def train_baseline() -> float:
         ("scaler", StandardScaler()),
         ("clf", LogisticRegression(max_iter=2000, class_weight="balanced")),
     ])
-    scores = cross_val_score(model, X, y, cv=5, scoring="roc_auc")
+    scores = cross_val_score(
+        model, X, y, cv=StratifiedKFold(n_splits=5, shuffle=True, random_state=42),
+        scoring="roc_auc",
+    )
     return float(scores.mean())
 
 
@@ -243,7 +246,7 @@ st.markdown("[🌐 在线演示](https://individual-project-bill-health-8bx2jkyf
 
 with st.expander("🔐 隐私承诺（请先读这三句）"):
     st.markdown(
-        "1. **原始账单文件不保存**：仅在当前页面会话内解析，不上传云端、不写入服务器磁盘；\n"
+        "1. **原始账单文件不保存**：仅在当前会话内存中解析，不写入服务器磁盘；\n"
         "2. **只存三个匿名字段**：日期、分类、金额存入本地 SQLite，商户名与商品名从不写入，点下方按钮随时一键清除；\n"
         "3. **发给 AI 的只有汇总数字**：如“餐饮外卖 1400 元”，可勾选“发送内容预览”查看全部外发内容。"
     )
@@ -257,9 +260,12 @@ with st.expander("🔐 隐私承诺（请先读这三句）"):
 
 with st.expander("📥 不会导出账单？三步搞定（微信/支付宝）"):
     st.markdown(
-        "**微信**：我 → 服务 → 钱包 → 账单 → 右上角常见问题 → 下载账单 → 用作证明材料 → 申请\n\n"
-        "**支付宝**：我的 → 账单 → 右上角 ··· → 开具交易流水证明 → 用作证明材料 → 申请\n\n"
-        "两个平台都支持导出**全部历史记录**，导出的 CSV 文件直接拖进下面的上传框即可。"
+        "**微信**：我 → 服务 → 钱包 → 账单 → 右上角常见问题 → 下载账单 → **用于个人对账** → "
+        "选择时间段 → 邮箱接收，解压后得到 CSV\n\n"
+        "**支付宝**：我的 → 账单 → 右上角 ··· → 开具交易流水证明 → **用于个人对账** → "
+        "选择时间段 → 申请，解压后得到 CSV\n\n"
+        "两个平台都支持导出**全部历史记录**；如果把文件解压后得到的 CSV 拖进下面上传框即可。"
+        "（“用于证明材料”导出的是带章的 PDF，本页面读取的是 CSV 格式。）"
     )
 
 uploaded = st.file_uploader("上传账单 CSV 文件", type=["csv"])
@@ -374,6 +380,8 @@ if df is not None and len(df) > 0:
         else:
             st.warning("未找到 data/online_retail_daily.csv")
 else:
+    if uploaded is not None and df is not None:
+        st.warning("没有在文件中识别到支出记录。请确认导出的是账单明细，且「收/支」列包含“支出”。")
     st.markdown(
         "请上传微信或支付宝导出的 CSV 账单文件，即可生成你自己的体检报告。\n\n"
         "（若页面没有显示图表，可刷新重试；样例数据已内置，正常情况下打开页面即可看到示例效果。）"
