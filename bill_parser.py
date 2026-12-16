@@ -39,7 +39,7 @@ def parse_bill_text(text: str) -> pd.DataFrame:
     colmap = {}
     for c in df.columns:
         cs = str(c).strip()
-        if cs in ("交易时间", "支付时间", "付款时间", "交易创建时间", "日期"):
+        if cs in ("交易时间", "支付时间", "付款时间", "交易创建时间", "交易日期", "日期"):
             colmap["交易时间"] = c
         elif cs in ("金额", "金额(元)", "金额（元）", "交易金额"):
             colmap["金额"] = c
