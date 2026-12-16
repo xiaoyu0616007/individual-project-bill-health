@@ -70,7 +70,7 @@ def clear_db():
 def make_charts(monthly, cat_month, mom, last, prev):
     figs = []
     figs.append(px.line(monthly.reset_index(), x="月份", y="金额", markers=True,
-                        title="月度开销走势（元）"))
+                        title="月度开销走势（元）").update_xaxes(type="category"))
     top = cat_month[last].sort_values(ascending=False).head(6)
     figs.append(px.bar(top.reset_index(), x=last, y="交易分类", orientation="h",
                        title=f"{last} 分类开销 TOP6（元）").update_yaxes(autorange="reversed"))
@@ -361,7 +361,8 @@ if df is not None and len(df) > 0:
             retail["月份"] = retail["交易日期"].dt.to_period("M").astype(str)
             m2 = retail.groupby("月份")["金额"].sum()
             st.plotly_chart(px.line(m2.reset_index(), x="月份", y="金额", markers=True,
-                                    title="电商流水月度交易额走势（英镑，第三方数据）"),
+                                    title="电商流水月度交易额走势（英镑，第三方数据）")
+                            .update_xaxes(type="category"),
                             use_container_width=True)
             top2 = retail.groupby("交易分类")["金额"].sum().sort_values(ascending=False)
             st.plotly_chart(px.bar(top2.reset_index(), x="金额", y="交易分类", orientation="h",
