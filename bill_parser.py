@@ -5,6 +5,8 @@ app.py 与 scripts/anonymize.py 共用本模块，保证线上应用与本地脱
 """
 import pandas as pd
 
+from categorizer import classify
+
 
 def _find_header_row(lines, max_scan=30):
     """微信/支付宝导出的 CSV 前几行是说明文字，扫描出真正表头所在行。"""
@@ -41,13 +43,13 @@ def parse_bill_text(text: str) -> pd.DataFrame:
             colmap["交易时间"] = c
         elif cs in ("金额", "金额(元)", "金额（元）", "交易金额"):
             colmap["金额"] = c
-        elif cs in ("收/支", "收支", "资金流向", "收/付款"):
+        elif cs in ("收/支", "收支", "资金流向", "收/付款", "收/支/其他"):
             colmap["收/支"] = c
         elif cs in ("交易分类", "分类", "交易类型", "类型"):
             colmap["交易分类"] = c
         elif cs in ("商品", "商品名称", "交易对方", "商品/商户"):
             colmap["商品"] = c
-        elif cs in ("支付方式", "收/付款方式", "付款方式"):
+        elif cs in ("支付方式", "收/付款方式", "付款方式", "交易方式"):
             colmap["支付方式"] = c
     missing = [k for k in ("交易时间", "金额") if k not in colmap]
     if missing:
@@ -61,7 +63,7 @@ def parse_bill_text(text: str) -> pd.DataFrame:
         .str.replace(r"[¥,\s]", "", regex=True)
         .astype(float)
     )
-    out["交易分类"] = df[colmap["交易分类"]].fillna("其他").astype(str) if "交易分类" in colmap else "其他"
+    out["交易分类"] = ""
     out["商品"] = df[colmap["商品"]].astype(str) if "商品" in colmap else ""
     out["支付方式"] = df[colmap["支付方式"]].astype(str) if "支付方式" in colmap else ""
 
@@ -70,6 +72,14 @@ def parse_bill_text(text: str) -> pd.DataFrame:
         out = out[direction.str.contains("支", na=False) & ~direction.str.contains("不计", na=False)]
     out = out.dropna(subset=["交易时间"])
     out["金额"] = out["金额"].abs()
+
+    # 消费分类：平台已有分类则沿用，否则按商户名关键词归类（微信账单属于后者）
+    if "交易分类" in colmap:
+        raw_cat = df.loc[out.index, colmap["交易分类"]].fillna("").astype(str)
+    else:
+        raw_cat = pd.Series("", index=out.index)
+    out["交易分类"] = [classify(m, c, c) for m, c in zip(out["商品"], raw_cat)]
+
     out["月份"] = out["交易时间"].dt.to_period("M").astype(str)
     return out.reset_index(drop=True)
 

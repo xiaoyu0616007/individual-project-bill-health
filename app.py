@@ -172,6 +172,7 @@ CAT_TO_MACRO = {
     "通讯宽带": "交通通信",
     "医疗健康": "医疗保健",
     "休闲娱乐": "教育文化娱乐",
+    "教育学习": "教育文化娱乐",
     "日用品": "生活用品及服务",
     "水电燃气": "居住",
     "购物": "其他用品及服务",
@@ -211,6 +212,19 @@ def macro_per_capita(scope: str = "全国") -> float | None:
     if macro.empty or col not in macro.columns:
         return None
     return float(macro[col].sum())
+
+
+def partial_month_hints(df: pd.DataFrame) -> list[str]:
+    """识别首尾月是否为不完整自然月，避免用户误读走势与环比。"""
+    hints = []
+    if len(df) == 0:
+        return hints
+    first, last = df["交易时间"].min(), df["交易时间"].max()
+    if first.day > 1:
+        hints.append(f"{first:%Y-%m} 自 {first.day} 日开始")
+    if last.day < last.days_in_month:
+        hints.append(f"{last:%Y-%m} 截至 {last.day} 日")
+    return hints
 
 
 @st.cache_data(show_spinner=False)
@@ -273,6 +287,11 @@ if df is not None and len(df) > 0:
         st.success(f"解析成功：**{len(df)}** 条支出记录，来源 {source}。数据范围 "
                    f"{df['交易时间'].min().date()} 至 {df['交易时间'].max().date()}。")
     save_anonymous(df)
+
+    hints = partial_month_hints(df)
+    if hints:
+        st.warning("首尾月份不完整（" + "；".join(hints) + "），月度走势与环比结果仅供参考。"
+                   "导出账单时选择完整自然月，可得到更准确的对比。")
 
     monthly, cat_month, mom, last, prev = summarize(df)
     figs, surge = make_charts(monthly, cat_month, mom, last, prev)
