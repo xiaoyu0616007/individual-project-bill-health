@@ -57,7 +57,7 @@ def main():
         except Exception as e:
             print(f"失败：{src.name} → {e}")
             continue
-        print(f"完成：{src.name} → {dst.name}，共 {n} 条支出（仅日期/分类/金额，其余字段已丢弃）")
+        print(f"完成：{src.name} → {dst.name}，共 {n} 条记录（仅日期/分类/金额，其余字段已丢弃）")
 
 
 if __name__ == "__main__":

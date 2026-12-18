@@ -67,33 +67,37 @@ def clear_db():
 
 
 # ---------------------------------------------------------------- 图表
-def make_charts(monthly, cat_month, mom, last, prev):
+def make_charts(monthly, cat_month, mom, last, prev, flow: str = "expense"):
+    label = "收入" if flow == "income" else "开销"
     figs = []
     figs.append(px.line(monthly.reset_index(), x="月份", y="金额", markers=True,
-                        title="月度开销走势（元）").update_xaxes(type="category"))
+                        title=f"月度{label}走势（元）").update_xaxes(type="category"))
     top = cat_month[last].sort_values(ascending=False).head(6)
     figs.append(px.bar(top.reset_index(), x=last, y="交易分类", orientation="h",
-                       title=f"{last} 分类开销 TOP6（元）").update_yaxes(autorange="reversed"))
-    figs.append(px.pie(names=top.index, values=top.values, title=f"{last} 开销结构"))
+                       title=f"{last} 分类{label} TOP6（元）").update_yaxes(autorange="reversed"))
+    figs.append(px.pie(names=top.index, values=top.values, title=f"{last} {label}结构"))
     if prev is not None and len(mom[mom > 0]) > 0:
         surge = mom[mom > 0].head(3).rename("环比增加（元）").reset_index()
+        surge_title = (f"环比增加项 TOP3（{last} vs {prev}）" if flow == "income"
+                       else f"环比激增项 TOP3（{last} vs {prev}）")
         figs.append(px.bar(surge, x="环比增加（元）", y="交易分类", orientation="h",
-                           title=f"环比激增项 TOP3（{last} vs {prev}）").update_yaxes(autorange="reversed"))
+                           title=surge_title).update_yaxes(autorange="reversed"))
     else:
         surge = None
     return figs, surge
 
 
-# ---------------------------------------------------------------- AI 报告（事实锚定）
-def build_stats(monthly, cat_month, mom):
+# ---------------------------------------------------------------- AI 报告
+def build_stats(monthly, cat_month, mom, flow: str = "expense"):
+    total_key = "近几个月总收入" if flow == "income" else "近几个月总开销"
     return {
-        "近几个月总开销": monthly.round(2).to_dict(),
+        total_key: monthly.round(2).to_dict(),
         "最近月分类明细": cat_month.iloc[:, -1].round(2).to_dict(),
         "环比变化": mom.round(2).to_dict(),
     }
 
 
-def llm_report(stats) -> str | None:
+def llm_report(stats, flow: str = "expense") -> str | None:
     key = os.getenv("DEEPSEEK_API_KEY")
     if not key:
         try:
@@ -104,7 +108,19 @@ def llm_report(stats) -> str | None:
         return None
     try:
         from openai import OpenAI
-        prompt = f"""
+        if flow == "income":
+            prompt = f"""
+你是一位面向社区家庭的理财科普助手。下面是一位用户的家庭月度收入统计（金额单位：元，已脱敏）：
+{stats}
+请输出一份大白话"收入体检报告"：
+1. 一句话总结最近的整体收入情况；
+2. 指出收入最多的 2 个分类和环比增长最大的分类，用生活化语言解释可能的原因（只做假设，不下结论）；
+3. 给出 1-3 条具体、可执行的安排建议（如"收入稳定时先预留应急资金，再安排必要开支"）；
+4. 最后提醒：本报告仅基于账单数据，不构成投资或消费承诺。
+只依据上面给出的数字回答，不要编造额外数据。用中文。
+"""
+        else:
+            prompt = f"""
 你是一位面向社区家庭的理财科普助手。下面是一位用户的家庭月度开销统计（金额单位：元，已脱敏）：
 {stats}
 请输出一份大白话"开销体检报告"：
@@ -126,7 +142,7 @@ def llm_report(stats) -> str | None:
         return None
 
 
-def build_fallback(monthly, cat_month, mom, last, prev) -> str:
+def build_fallback(monthly, cat_month, mom, last, prev, flow: str = "expense") -> str:
     top = cat_month[last].sort_values(ascending=False)
     top2 = "、".join(f"{c} {v:.0f} 元" for c, v in top.head(2).items())
     surge_txt = "暂无环比数据（仅上传了一个月的账单）"
@@ -134,14 +150,24 @@ def build_fallback(monthly, cat_month, mom, last, prev) -> str:
         s = mom[mom > 0].head(1)
         surge_txt = f"{s.index[0]}环比增加约 {s.iloc[0]:.0f} 元"
     total = monthly.sum()
-    lines = [
-        f"**一句话总结**：样本期内共支出 {total:.0f} 元，最近月（{last}）支出 {top.sum():.0f} 元。",
-        f"**花得最多**：{top2}。",
-        f"**环比变化**：{surge_txt}。",
-        "**建议**：可先从支出最高的分类入手，查看是否有可削减的非必要项；对环比激增的分类核对是否为一次性支出。",
-        "",
-        "*本报告仅基于账单数据的统计解读，不构成投资或消费承诺。*",
-    ]
+    if flow == "income":
+        lines = [
+            f"**一句话总结**：样本期内共收入 {total:.0f} 元，最近月（{last}）收入 {top.sum():.0f} 元。",
+            f"**收入最多**：{top2}。",
+            f"**环比变化**：{surge_txt}。",
+            "**建议**：可结合收入最多的来源与环比变化安排储蓄和必要开支；收入波动较大时，优先预留应急资金。",
+            "",
+            "*本报告仅基于账单数据的统计解读，不构成投资或消费承诺。*",
+        ]
+    else:
+        lines = [
+            f"**一句话总结**：样本期内共支出 {total:.0f} 元，最近月（{last}）支出 {top.sum():.0f} 元。",
+            f"**花得最多**：{top2}。",
+            f"**环比变化**：{surge_txt}。",
+            "**建议**：可先从支出最高的分类入手，查看是否有可削减的非必要项；对环比激增的分类核对是否为一次性支出。",
+            "",
+            "*本报告仅基于账单数据的统计解读，不构成投资或消费承诺。*",
+        ]
     return "\n\n".join(lines)
 
 
@@ -299,9 +325,14 @@ else:
     source = "sample_bill.csv（虚构样例）"
 
 if df is not None and len(df) > 0:
+    flow = df.attrs.get("flow", "expense")
     if source and "样例" in source:
         st.info("📦 当前展示的是**虚构样例数据**（201 条）的体检报告。在下方上传你自己的账单"
                 "（CSV / Excel / PDF 均可，无需转换格式），图表与报告会即时重算为你的真实结果；原始文件不会被保存。")
+    elif flow == "income":
+        st.success(f"解析成功：**{len(df)}** 条收入记录，来源 {source}。数据范围 "
+                   f"{df['交易时间'].min().date()} 至 {df['交易时间'].max().date()}。"
+                   "这份文件不含支出记录，以下按收入统计展示，消费结构对比会自动跳过。")
     else:
         st.success(f"解析成功：**{len(df)}** 条支出记录，来源 {source}。数据范围 "
                    f"{df['交易时间'].min().date()} 至 {df['交易时间'].max().date()}。")
@@ -313,16 +344,16 @@ if df is not None and len(df) > 0:
                    "导出账单时选择完整自然月，可得到更准确的对比。")
 
     monthly, cat_month, mom, last, prev = summarize(df)
-    figs, surge = make_charts(monthly, cat_month, mom, last, prev)
+    figs, surge = make_charts(monthly, cat_month, mom, last, prev, flow)
 
     # ---- AI 报告卡片 ----
-    stats = build_stats(monthly, cat_month, mom)
+    stats = build_stats(monthly, cat_month, mom, flow)
     if preview_on:
         with st.expander("将发送给大语言模型的全部内容", expanded=True):
             st.code(str(stats), language="python")
     with st.spinner("正在生成体检报告…"):
-        report = llm_report(stats) or build_fallback(monthly, cat_month, mom, last, prev)
-    st.subheader("📋 AI 开销体检报告")
+        report = llm_report(stats, flow) or build_fallback(monthly, cat_month, mom, last, prev, flow)
+    st.subheader("📋 AI 收入分析报告" if flow == "income" else "📋 AI 开销体检报告")
     st.info(report)
     if st.session_state.get("ai_used") is None:
         st.session_state.ai_used = report is not None
@@ -334,28 +365,33 @@ if df is not None and len(df) > 0:
         (c1 if i % 2 == 0 else c2).plotly_chart(fig, use_container_width=True)
 
     # ---- 宏观基准对比 ----
-    st.subheader("🧭 你的开销结构 vs 居民平均")
-    scope = st.radio("对比基准", ["全国", "城镇", "农村"], horizontal=True, key="macro_scope")
-    cmp = macro_compare(cat_month, last, scope)
-    if cmp is not None and len(cmp) > 0:
-        avg_col = f"{scope}居民平均（%）"
-        figm = px.bar(
-            cmp, y="类别", x=["你的占比（%）", avg_col],
-            orientation="h", barmode="group",
-            title=f"最近月（{last}）各大类支出占比对比（%）",
-        )
-        figm.update_layout(legend_title_text="")
-        st.plotly_chart(figm, use_container_width=True)
-        pc = macro_per_capita(scope)
-        pc_txt = f"，{scope}居民人均消费支出约 {pc:,.0f} 元/年" if pc else ""
-        st.caption(
-            f"基准：国家统计局《2025年居民收入和消费支出情况》（2026 年 1 月 19 日发布，"
-            f"基于全国 16 万户住户收支与生活状况调查）{pc_txt}。你的账单分类到八大类的对应为近似映射"
-            "（餐饮外卖→食品烟酒、交通出行与通讯宽带→交通通信、水电燃气→居住、日用品→生活用品及服务、"
-            "休闲娱乐→教育文化娱乐、医疗健康→医疗保健、购物→其他用品及服务），占比对比仅供参考。"
-        )
+    if flow == "income":
+        st.subheader("🧭 居民消费结构对比")
+        st.info("当前文件只含收入记录，居民消费支出结构对比与消费建议不适用，已自动跳过。"
+                "上传含支出记录的账单即可查看这项对比。")
     else:
-        st.caption("暂无宏观数据文件（data/macro_consumption_2025.csv）或账单无有效金额。")
+        st.subheader("🧭 你的开销结构 vs 居民平均")
+        scope = st.radio("对比基准", ["全国", "城镇", "农村"], horizontal=True, key="macro_scope")
+        cmp = macro_compare(cat_month, last, scope)
+        if cmp is not None and len(cmp) > 0:
+            avg_col = f"{scope}居民平均（%）"
+            figm = px.bar(
+                cmp, y="类别", x=["你的占比（%）", avg_col],
+                orientation="h", barmode="group",
+                title=f"最近月（{last}）各大类支出占比对比（%）",
+            )
+            figm.update_layout(legend_title_text="")
+            st.plotly_chart(figm, use_container_width=True)
+            pc = macro_per_capita(scope)
+            pc_txt = f"，{scope}居民人均消费支出约 {pc:,.0f} 元/年" if pc else ""
+            st.caption(
+                f"基准：国家统计局《2025年居民收入和消费支出情况》（2026 年 1 月 19 日发布，"
+                f"基于全国 16 万户住户收支与生活状况调查）{pc_txt}。你的账单分类到八大类的对应为近似映射"
+                "（餐饮外卖→食品烟酒、交通出行与通讯宽带→交通通信、水电燃气→居住、日用品→生活用品及服务、"
+                "休闲娱乐→教育文化娱乐、医疗健康→医疗保健、购物→其他用品及服务），占比对比仅供参考。"
+            )
+        else:
+            st.caption("暂无宏观数据文件（data/macro_consumption_2025.csv）或账单无有效金额。")
 
     # ---- 建模基准 ----
     with st.expander("🔬 第三方数据集建模基准（UCI 30,000 条，逻辑回归 5 折交叉验证）"):
@@ -394,7 +430,8 @@ if df is not None and len(df) > 0:
             st.warning("未找到 data/online_retail_daily.csv")
 else:
     if uploaded is not None and df is not None:
-        st.warning("没有在文件中识别到支出记录。请确认导出的是账单明细，且「收/支」列包含“支出”。")
+        st.warning("没有在文件中识别到支出或收入记录。请确认导出的是完整账单明细（「收/支」列应包含“支出”或“收入”）；"
+                   "若 PDF 是扫描件或内容不完整，可改用“用于个人对账”导出的 CSV / Excel。")
     st.markdown(
         "请上传微信或支付宝导出的账单文件（CSV / Excel / PDF 均可，无需转换格式），即可生成你自己的体检报告。\n\n"
         "（若页面没有显示图表，可刷新重试；样例数据已内置，正常情况下打开页面即可看到示例效果。）"

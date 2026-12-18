@@ -287,6 +287,7 @@ def _normalize(df: pd.DataFrame) -> pd.DataFrame:
         )
 
     warnings: list[str] = []
+    flow = "expense"
     out = pd.DataFrame(index=df.index)
     out["交易时间"] = pd.to_datetime(df[colmap["交易时间"]].map(_nfkc), errors="coerce")
     out["金额"] = pd.to_numeric(
@@ -300,9 +301,25 @@ def _normalize(df: pd.DataFrame) -> pd.DataFrame:
     out["支付方式"] = df[colmap["支付方式"]].map(_nfkc) if "支付方式" in colmap else ""
 
     if "收/支" in colmap:
-        direction = df[colmap["收/支"]].map(_nfkc)
-        if direction.str.contains("收入|转入|退款", na=False).any() or direction.str.contains("支", na=False).any():
-            out = out[direction.str.contains("支", na=False) & ~direction.str.contains("不计", na=False)]
+        direction = df[colmap["收/支"]].map(_nfkc).str.strip()
+        neutral = direction.str.contains("不计", na=False)
+        is_expense = direction.str.contains("支", na=False) & ~neutral
+        is_income = direction.str.contains("收入|转入|退款", na=False) & ~neutral & ~is_expense
+        if is_expense.any():
+            # 同时含支出与收入时优先保留支出（与原行为一致）
+            out = out[is_expense]
+            flow = "expense"
+        elif is_income.any():
+            # 官方导出可能只含收入：保留收入记录，不能让上传失败
+            out = out[is_income]
+            flow = "income"
+            warnings.append("文件里只有收入记录，已自动按收入统计展示。")
+        else:
+            keep = ~neutral
+            if not keep.any():
+                keep = pd.Series(False, index=df.index)
+            out = out[keep]
+            warnings.append("「收/支」列里没有识别到“支出”或“收入”标记，已保留其余记录按支出统计。")
     else:
         warnings.append("文件里没有“收/支”列，已把全部记录按支出统计；若含收入会略有偏差。")
 
@@ -325,6 +342,7 @@ def _normalize(df: pd.DataFrame) -> pd.DataFrame:
     out["月份"] = out["交易时间"].dt.to_period("M").astype(str)
     out = out.reset_index(drop=True)
     out.attrs["warnings"] = warnings
+    out.attrs["flow"] = flow
     return out
 
 
