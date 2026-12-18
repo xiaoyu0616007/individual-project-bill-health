@@ -129,7 +129,8 @@ def _pdf_rows_from_tables(pdf) -> tuple[list[list[str]], list[str] | None]:
     for page in pdf.pages:
         for table in page.extract_tables() or []:
             for r in table:
-                cells = [_nfkc(c).replace("\n", "").strip() for c in r]
+                # 单元格内常有换行（如“2026-12-13\n15:14:23”）：换成空格，否则日期与时间会粘在一起无法解析
+                cells = [re.sub(r"\s+", " ", _nfkc(c).replace("\n", " ")).strip() for c in r]
                 if not any(cells):
                     continue
                 joined = "".join(cells)
@@ -301,7 +302,7 @@ def _normalize(df: pd.DataFrame) -> pd.DataFrame:
     out["支付方式"] = df[colmap["支付方式"]].map(_nfkc) if "支付方式" in colmap else ""
 
     if "收/支" in colmap:
-        direction = df[colmap["收/支"]].map(_nfkc).str.strip()
+        direction = df[colmap["收/支"]].map(_nfkc).str.replace(r"\s+", "", regex=True)
         neutral = direction.str.contains("不计", na=False)
         is_expense = direction.str.contains("支", na=False) & ~neutral
         is_income = direction.str.contains("收入|转入|退款", na=False) & ~neutral & ~is_expense
