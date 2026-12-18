@@ -258,24 +258,37 @@ with st.expander("🔐 隐私承诺（请先读这三句）"):
     with col2:
         preview_on = st.checkbox("发送内容预览", value=False, help="勾选后展示将发送给大语言模型的统计内容")
 
-with st.expander("📥 不会导出账单？三步搞定（微信/支付宝）"):
+with st.expander("📥 不会导出账单？三步搞定（微信 / 支付宝，CSV / Excel / PDF 都能直接传）"):
     st.markdown(
         "**微信**：我 → 服务 → 钱包 → 账单 → 右上角常见问题 → 下载账单 → **用于个人对账** → "
-        "选择时间段 → 邮箱接收，解压后得到 CSV\n\n"
+        "选择时间段 → 邮箱接收；解压后得到 CSV 或 Excel，**直接拖进下面上传框即可**。\n\n"
+        "**微信（带章的证明）**：同一入口选 **用于证明材料** → 邮箱收到 PDF → **直接上传 PDF**，不用转成 CSV"
+        "（PDF 里可能有姓名等身份信息，同样只在内存解析、不落盘）。\n\n"
         "**支付宝**：我的 → 账单 → 右上角 ··· → 开具交易流水证明 → **用于个人对账** → "
-        "选择时间段 → 申请，解压后得到 CSV\n\n"
-        "两个平台都支持导出**全部历史记录**；如果把文件解压后得到的 CSV 拖进下面上传框即可。"
-        "（“用于证明材料”导出的是带章的 PDF，本页面读取的是 CSV 格式。）"
+        "选择时间段 → 申请；解压后得到 CSV，直接上传。\n\n"
+        "两个平台都支持导出**全部历史记录**；格式不用手动改：CSV、Excel（.xlsx / .xls）、PDF 都能直接上传。"
+        "PDF 如有密码，下方会出现密码框，填好再传即可。"
     )
 
-uploaded = st.file_uploader("上传账单 CSV 文件", type=["csv"])
+uploaded = st.file_uploader(
+    "上传账单文件（CSV / Excel / PDF 均可，无需转换格式）",
+    type=["csv", "xlsx", "xls", "pdf"],
+)
+pdf_pwd = ""
+if uploaded is not None and uploaded.name.lower().endswith(".pdf"):
+    pdf_pwd = st.text_input(
+        "PDF 密码（如有；没有就留空）", type="password",
+        help="微信“用于证明材料”导出的 PDF 有时带密码，按导出时的提示填写即可。",
+    )
 
 df = None
 source = None
 if uploaded is not None:
     try:
-        df = parse_bill(uploaded)
+        df = parse_bill(uploaded, password=pdf_pwd or None)
         source = uploaded.name
+        for _w in df.attrs.get("warnings", []):
+            st.warning(_w)
     except Exception as e:
         st.error(f"解析失败：{e}")
 else:
@@ -287,8 +300,8 @@ else:
 
 if df is not None and len(df) > 0:
     if source and "样例" in source:
-        st.info("📦 当前展示的是**虚构样例数据**（201 条）的体检报告。在下方上传你自己的账单 CSV，"
-                "图表与报告会即时重算为你的真实结果；原始文件不会被保存。")
+        st.info("📦 当前展示的是**虚构样例数据**（201 条）的体检报告。在下方上传你自己的账单"
+                "（CSV / Excel / PDF 均可，无需转换格式），图表与报告会即时重算为你的真实结果；原始文件不会被保存。")
     else:
         st.success(f"解析成功：**{len(df)}** 条支出记录，来源 {source}。数据范围 "
                    f"{df['交易时间'].min().date()} 至 {df['交易时间'].max().date()}。")
@@ -383,12 +396,12 @@ else:
     if uploaded is not None and df is not None:
         st.warning("没有在文件中识别到支出记录。请确认导出的是账单明细，且「收/支」列包含“支出”。")
     st.markdown(
-        "请上传微信或支付宝导出的 CSV 账单文件，即可生成你自己的体检报告。\n\n"
+        "请上传微信或支付宝导出的账单文件（CSV / Excel / PDF 均可，无需转换格式），即可生成你自己的体检报告。\n\n"
         "（若页面没有显示图表，可刷新重试；样例数据已内置，正常情况下打开页面即可看到示例效果。）"
     )
 
 # ---- 页脚：版本标识与数据说明 ----
 st.caption(
-    "版本：2026-12-16 更新（含商户名消费归类）｜ "
+    "版本：2026-12-18 更新（支持 CSV / Excel / PDF 直接上传 + 商户名消费归类）｜ "
     "上传的账单只解析为“日期 / 分类 / 金额”三字段临时保存，原始文件不保留，页面提供一键清除。"
 )

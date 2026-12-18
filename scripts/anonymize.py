@@ -25,7 +25,7 @@ from bill_parser import parse_bill_bytes  # noqa: E402
 
 
 def anonymize(src: Path, dst: Path) -> int:
-    df = parse_bill_bytes(src.read_bytes())
+    df = parse_bill_bytes(src.read_bytes(), src.name)
     out = pd.DataFrame({
         "交易日期": df["交易时间"].dt.strftime("%Y-%m-%d"),
         "交易分类": df["交易分类"],
