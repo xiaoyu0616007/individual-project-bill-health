@@ -2,7 +2,7 @@
 """
 家庭日常开销体检：基于账单可视化的个人与家庭理财辅助工具
 流程：上传账单（微信/支付宝官方导出或样例） -> 解析 -> 分类汇总 -> 环比异常检测
-      -> 4 张 Plotly 图表 -> 大语言模型体检报告（无 key 时回退纯统计模板）
+      -> 4 张 Plotly 图表 -> 大语言模型体检报告（无 key 时用统计版报告）
 隐私：原始账单文件不落盘；仅日期/分类/金额三个匿名字段存本地 SQLite，可一键清除。
 """
 import os
@@ -23,7 +23,7 @@ from bill_parser import parse_bill
 st.set_page_config(page_title="家庭日常开销体检", page_icon="🩺", layout="wide")
 
 DATA_DIR = Path(__file__).parent / "data"
-FALLBACK_REPORT = None  # 无 AI key 时的纯统计模板报告在 build_fallback() 中生成
+FALLBACK_REPORT = None  # 无 AI key 时的统计版报告在 build_fallback() 中生成
 
 
 # ---------------------------------------------------------------- 统计
@@ -138,7 +138,7 @@ def llm_report(stats, flow: str = "expense") -> str | None:
         )
         return resp.choices[0].message.content
     except Exception as e:
-        st.warning(f"大语言模型调用失败，已回退为纯统计模板报告（{type(e).__name__}）")
+        st.warning(f"大语言模型调用失败，已改用统计版报告（{type(e).__name__}）")
         return None
 
 
@@ -174,7 +174,7 @@ def build_fallback(monthly, cat_month, mom, last, prev, flow: str = "expense") -
 # ---------------------------------------------------------------- 建模（第三方数据集）
 @st.cache_data(show_spinner=False)
 def train_baseline() -> float:
-    """UCI Default of Credit Card Clients：逻辑回归 5 折交叉验证 AUC（指标七）。"""
+    """UCI Default of Credit Card Clients：逻辑回归分五份轮流验证的模型得分（指标七）。"""
     path = DATA_DIR / "uci_credit_card.csv"
     if not path.exists():
         return float("nan")
@@ -396,10 +396,10 @@ if df is not None and len(df) > 0:
             st.caption("暂无宏观数据文件（data/macro_consumption_2025.csv）或账单无有效金额。")
 
     # ---- 建模基准 ----
-    with st.expander("🔬 第三方数据集建模基准（UCI 30,000 条，逻辑回归 5 折交叉验证）"):
+    with st.expander("🔬 第三方数据集建模基准（UCI 30,000 条，逻辑回归分五份轮流验证）"):
         auc = train_baseline()
         if auc == auc:
-            st.metric("模型性能 AUC", f"{auc:.3f}", delta="目标 ≥ 0.70",
+            st.metric("模型得分（满分 1）", f"{auc:.3f}", delta="0.5 相当于随便猜",
                       delta_color="normal" if auc >= 0.70 else "inverse")
             st.caption("数据来源：UCI Default of Credit Card Clients（Dua & Graff, 2019）。"
                        "该模型仅用于分析与建模方法验证，不用于你的账单。")
